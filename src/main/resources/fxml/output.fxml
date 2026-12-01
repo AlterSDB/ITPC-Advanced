@@ -82,7 +82,7 @@
                   </Text>
                </children>
             </AnchorPane>
-            <TextField fx:id="averageMaxField" editable="false" maxWidth="60.0" prefHeight="26.0" text="${viewModel.averageMaxProperty}" GridPane.columnIndex="1" />
+            <TextField fx:id="averageMaxField" editable="false" maxWidth="60.0" prefHeight="26.0" GridPane.columnIndex="1" />
             <TextField fx:id="averageMinField" editable="false" maxWidth="60.0" prefHeight="26.0" GridPane.columnIndex="1" GridPane.rowIndex="1" />
             <TextField fx:id="relativeMaxField" editable="false" maxWidth="60.0" prefHeight="26.0" prefWidth="59.0" GridPane.columnIndex="1" GridPane.rowIndex="2" />
             <TextField fx:id="relativeMinField" editable="false" maxWidth="60.0" prefHeight="26.0" prefWidth="59.0" GridPane.columnIndex="1" GridPane.rowIndex="3" />

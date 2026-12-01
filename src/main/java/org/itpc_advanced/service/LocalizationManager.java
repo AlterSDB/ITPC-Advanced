@@ -3,32 +3,45 @@ package org.itpc_advanced.service;
 import java.util.Locale;
 import java.util.ResourceBundle;
 
+import org.itpc_advanced.model.AppSettings;
+
 import javafx.beans.property.ObjectProperty;
+import javafx.beans.property.ReadOnlyObjectProperty;
 import javafx.beans.property.SimpleObjectProperty;
 
+/**
+ * Локализация строк UI. Экземпляр владеет AppSettings и передаётся
+ * в ViewModel/контроллеры — никакой статики и синглтонов.
+ * Старый аналог: LocalManager/LocalizationManager (синглтоны), здесь — DI.
+ */
 public class LocalizationManager {
-	private static LocalizationManager instance;
-	private final ObjectProperty<ResourceBundle> resources = new SimpleObjectProperty<>();
-	private final ObjectProperty<Locale> currentLocale = new SimpleObjectProperty<>();
 
-	private LocalizationManager() {
-		setLocale(Locale.ENGLISH);
+	/** Базовое имя бандла ресурсов (local/lang_ru, local/lang_en). */
+	private static final String BUNDLE_BASE = "local/lang";
+
+	private final AppSettings settings;
+
+	private final ObjectProperty<ResourceBundle> resources = new SimpleObjectProperty<ResourceBundle>();
+	private final ObjectProperty<Locale> currentLocale = new SimpleObjectProperty<Locale>();
+
+	public LocalizationManager(AppSettings settings) {
+		this.settings = settings;
+		setLocale(toLocale(settings.getLanguage()));
 	}
 
-	public static LocalizationManager getInstance() {
-		if (instance == null) {
-			instance = new LocalizationManager();
-		}
-
-		return instance;
-	}
-
+	/**
+	 * Меняет локаль, перезагружает бандл и сохраняет выбор в настройки.
+	 */
 	public void setLocale(Locale locale) {
-		ResourceBundle bundle = ResourceBundle.getBundle("local/lang", locale );
+		ResourceBundle bundle = ResourceBundle.getBundle(BUNDLE_BASE, locale);
 		resources.set(bundle);
 		currentLocale.set(locale);
+		settings.setLanguage(locale.getLanguage());
 	}
 
+	/**
+	 * Строка по ключу; при отсутствии ключа — "!key!" (заметно в UI).
+	 */
 	public String getString(String key) {
 		ResourceBundle bundle = resources.get();
 		if (bundle != null) {
@@ -42,24 +55,33 @@ public class LocalizationManager {
 		return key;
 	}
 
-	public ResourceBundle getResources() {
-		return resources.get();
+	public ReadOnlyObjectProperty<ResourceBundle> resourceBundleProperty() {
+		return resources;
 	}
 
 	public Locale getCurrentLocale() {
 		return currentLocale.get();
 	}
 
-	public ObjectProperty<ResourceBundle> resourceBundleProperty() {
-		return resources;
-	}
-
-	public ObjectProperty<Locale> currentLocaleProperty() {
-		return currentLocale;
-	}
-
 	public boolean isEnglish() {
-		return currentLocale.get().getLanguage().equals(Locale.ENGLISH.getLanguage());
+		return Locale.ENGLISH.getLanguage().equals(currentLocale.get().getLanguage());
+	}
+
+	/**
+	 * Переключает язык на противоположный (ru <-> en).
+	 */
+	public void toggleLanguage() {
+		setLocale(isEnglish() ? Locale.forLanguageTag("ru") : Locale.ENGLISH);
+	}
+
+	/**
+	 * "ru"/"en" -> Locale; всё, что не ru, считаем английским (как раньше).
+	 */
+	private static Locale toLocale(String language) {
+		if (language != null && Locale.forLanguageTag("ru").getLanguage().equalsIgnoreCase(language.trim())) {
+			return Locale.forLanguageTag("ru");
+		}
+		return Locale.ENGLISH;
 	}
 
 }

@@ -1,21 +1,30 @@
 package org.itpc_advanced.viewmodel;
 
-
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 
+import org.itpc_advanced.AppContext;
+import org.itpc_advanced.exception.DataParseException;
+import org.itpc_advanced.model.AppSettings;
+import org.itpc_advanced.model.RecordsDatabase;
 import org.itpc_advanced.model.TemperatureRecord;
 import org.itpc_advanced.model.TemperatureStats;
-import org.itpc_advanced.model.RecordsDatabase;
 import org.itpc_advanced.service.DataParser;
-import org.itpc_advanced.service.DeviceScanner;
+import org.itpc_advanced.service.DataProcessor;
+import org.itpc_advanced.service.FileService;
+import org.itpc_advanced.service.LocalizationBinder;
 import org.itpc_advanced.service.LocalizationManager;
-import org.itpc_advanced.service.Localizator;
+import org.itpc_advanced.service.NumericInputPolicy;
 import org.itpc_advanced.service.ReportBuilder;
+import org.itpc_advanced.service.ScanService;
 
 import javafx.beans.property.DoubleProperty;
 import javafx.beans.property.ObjectProperty;
+import javafx.beans.property.ReadOnlyBooleanProperty;
+import javafx.beans.property.ReadOnlyBooleanWrapper;
+import javafx.beans.property.ReadOnlyObjectProperty;
+import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.beans.property.SimpleDoubleProperty;
 import javafx.beans.property.SimpleObjectProperty;
 import javafx.beans.property.SimpleStringProperty;
@@ -24,185 +33,297 @@ import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.scene.chart.XYChart;
 
+/**
+ * ViewModel главного окна. Командная модель: UI-полия вызывает методы,
+ * пересчёт запускается действием (кнопка/Enter), а не каскадом слушателей.
+ *
+ * Зависимости (AppContext) получает лениво из композиционного корня:
+ * конструктор RecordsDatabase зафиксирован неизменным App.java.
+ * Для тестов есть второй конструктор с явным AppContext-поставщиком.
+ */
 public class MainViewModel {
 
-	// inputs
-	private StringProperty typeProperty = new SimpleStringProperty();
-	private StringProperty timeStampProperty = new SimpleStringProperty();
-	private StringProperty timeStepProperty = new SimpleStringProperty();
-	private StringProperty pointsCountProperty = new SimpleStringProperty();
-	
-	// outputs
-	private StringProperty averageMaxProperty = new SimpleStringProperty();
-	private StringProperty averageMinProperty = new SimpleStringProperty();
-	private StringProperty relativeMaxProperty = new SimpleStringProperty();
-	private StringProperty relativeMinProperty = new SimpleStringProperty();
-	
-	// offsets
-	private StringProperty linearOffsetProperty = new SimpleStringProperty();
-	private StringProperty targetTemperatureProperty = new SimpleStringProperty();
-	
-	private ObservableList<XYChart.Data<Number, Number>> chartData = FXCollections.observableArrayList();
-	private DoubleProperty yAxisLowerBoundProperty = new SimpleDoubleProperty(0.0);
-	private DoubleProperty yAxisUpperBoundProperty = new SimpleDoubleProperty(10.0);
-	
-	private DateTimeFormatter dateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm");
-	private StringProperty manualInputProperty = new SimpleStringProperty();
-	
-	private RecordsDatabase recordsDatabase;
-	private ObjectProperty<TemperatureRecord> selectedRecordProperty = new SimpleObjectProperty<TemperatureRecord>();
-	private ObservableList<TemperatureRecord> records = FXCollections.observableArrayList();
-	
+	private static final String ZERO = "0.0";
 
-	public MainViewModel(RecordsDatabase recordsDatabase){
-		
+	private final RecordsDatabase recordsDatabase;
+	private final AppContext context;
+
+	private ScanService scanService;
+
+	private final ObservableList<TemperatureRecord> records = FXCollections.observableArrayList();
+	private final ObservableList<XYChart.Data<Number, Number>> chartData = FXCollections.observableArrayList();
+
+	private final ObjectProperty<TemperatureRecord> selectedRecord = new SimpleObjectProperty<TemperatureRecord>();
+
+	private final StringProperty typeProperty = new SimpleStringProperty("");
+	private final StringProperty timeStampProperty = new SimpleStringProperty("");
+	private final StringProperty timeStepProperty = new SimpleStringProperty("");
+	private final StringProperty pointsCountProperty = new SimpleStringProperty("");
+
+	private final StringProperty averageMaxProperty = new SimpleStringProperty(ZERO);
+	private final StringProperty averageMinProperty = new SimpleStringProperty(ZERO);
+	private final StringProperty relativeMaxProperty = new SimpleStringProperty(ZERO);
+	private final StringProperty relativeMinProperty = new SimpleStringProperty(ZERO);
+
+	private final StringProperty linearOffsetProperty = new SimpleStringProperty(ZERO);
+	private final StringProperty targetTemperatureProperty = new SimpleStringProperty(ZERO);
+
+	private final DoubleProperty yAxisLowerBoundProperty = new SimpleDoubleProperty(0.0);
+	private final DoubleProperty yAxisUpperBoundProperty = new SimpleDoubleProperty(10.0);
+
+	private final StringProperty manualInputProperty = new SimpleStringProperty("");
+
+	/** Статус-строка для блокировки/разблокировки кнопки Scan. */
+	private final ReadOnlyObjectWrapper<String> scanStatusProperty = new ReadOnlyObjectWrapper<String>("");
+
+	/** Идёт ли сейчас скан (для disableProperty кнопки Scan). */
+	private final ReadOnlyBooleanWrapper scanningProperty = new ReadOnlyBooleanWrapper(false);
+
+	private final DateTimeFormatter dateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm");
+
+	public MainViewModel(RecordsDatabase recordsDatabase) {
+		// Единственная точка, где production-код встречает композиционный корень:
+		// сигнатура конструктора зафиксирована неизменным App.java.
+		this(recordsDatabase, AppContext.getInstance());
+	}
+
+	/**
+	 * Тестовый конструктор: зависимости передаются явно.
+	 */
+	public MainViewModel(RecordsDatabase recordsDatabase, AppContext context) {
 		this.recordsDatabase = recordsDatabase;
-		
-		selectedRecordProperty.addListener((obs, oldRecord, newRecord) -> {
-			System.out.println("selected new record");
-			manualInputProperty.set(ReportBuilder.getTextFromRawValues(newRecord.getPoints()));
+		this.context = context;
+
+		// Единственный «ридер» состояния: выбор записи -> полный пересчёт UI.
+		// Точки выбранной записи показываются в поле ручного ввода
+		// (round-trip стабилен: парсер отбрасывает десятичные разделители).
+		selectedRecord.addListener((obs, oldRecord, newRecord) -> {
+			if (newRecord != null) {
+				manualInputProperty.set(ReportBuilder.getTextFromValues(newRecord.getPoints()));
+			}
 			updateInterface();
 		});
-		
-		linearOffsetProperty.addListener((obs, oldOffset, newOffset) -> {
-			System.out.println("new linear offset");
-			// добавить дебаунсер и пересчет всех точек (ред. существующий статс)
-		});
-		
-		targetTemperatureProperty.addListener((obs, oldTarget, newTarget) -> {
-			System.out.println("new target temperature");
-			// добавить проверку на только числа + символ точки, дебаунсер и пересчет только относительных макс и мин (ред. существующий статс)
-		});
-		
-		
+
+		// Смена языка: тип ТЦ и статус хранятся локализованными — обновляем.
+		context.getLocalization().resourceBundleProperty().addListener((obs, oldBundle, newBundle) -> updateInterface());
 	}
-	
+
+	// ==================== КОМАНДЫ ====================
+
+	/**
+	 * Scan: фоновое чтение устройства. Кнопка блокируется на время скана,
+	 * результат публикуется на FX-потоке через колбэки ScanService.
+	 */
 	public void scanFromDevice() {
-		System.out.println("scan pressed: adding records...");
-		getRecords().clear();
-	//	statsDatabase.scanFromDevice();
-		recordsDatabase.demoGetRecordsFromDevice();
-		getRecords().addAll(recordsDatabase.getRecords());
+		if (isScanning()) {
+			System.out.println("[MainViewModel] scanFromDevice ignored: already scanning");
+			return;
+		}
+
+		System.out.println("[MainViewModel] scanFromDevice: demoMode="
+				+ context.getSettings().isDemoMode() + ", port=" + context.getSettings().getPortName());
+		scanningProperty.set(true);
+		scanStatusProperty.set("Scanning...");
+
+		scanService = new ScanService(
+				context.createDeviceReader(),
+				readyRecords -> onScanSucceeded(readyRecords),
+				error -> scanStatusProperty.set(error == null ? "Scan failed" : String.valueOf(error.getMessage())),
+				message -> scanStatusProperty.set(message));
+		// onDone выполняется всегда (успех/ошибка/отмена): снимаем блокировку.
+		scanService.scan(event -> scanningProperty.set(false));
+	}
+
+	/**
+	 * Результат скана (FX-поток): обновляем репозиторий и таблицу,
+	 * автовбираем первую запись, чтобы сразу показать поля и график.
+	 */
+	private void onScanSucceeded(List<TemperatureRecord> scanned) {
+		List<TemperatureRecord> safe = scanned == null ? new ArrayList<TemperatureRecord>() : scanned;
+		System.out.println("[MainViewModel] scan succeeded: " + safe.size() + " records");
+
+		recordsDatabase.setRecords(safe);
+		records.clear();
+		records.addAll(recordsDatabase.getRecords());
+		scanStatusProperty.set("Scan done: " + safe.size() + " files");
+
+		if (!records.isEmpty()) {
+			updateSelectedItem(records.get(0));
+		}
+	}
+
+	/**
+	 * Отмена идущего скана.
+	 */
+	public void cancelScan() {
+		if (scanService != null) {
+			scanService.cancel();
+		}
+	}
+
+	/**
+	 * Calculate: разбор ручного ввода и пересчёт по нему.
+	 * Парсинг и валидация — в DataParser.parseRecordFromString (бросает
+	 * DataParseException), ошибка показывается в UI, а не проглатывается.
+	 */
+	public void calculateFromManualInput() {
+		try {
+			TemperatureRecord record = DataParser.parseRecordFromString(manualInputProperty.get());
+			// Слушатель selectedRecord вызовет updateInterface сам.
+			selectedRecord.set(record);
+			scanStatusProperty.set("");
+		} catch (DataParseException e) {
+			scanStatusProperty.set(e.getMessage());
+		}
+	}
+
+	/**
+	 * Выбор строки таблицы.
+	 */
+	public void updateSelectedItem(TemperatureRecord temperatureRecord) {
+		selectedRecord.set(temperatureRecord);
+	}
+
+	/**
+	 * Команда поля Target (Enter / потеря фокуса): валидация -> запись -> пересчёт.
+	 */
+	public void applyTarget(String rawValue) {
+		TemperatureRecord record = selectedRecord.get();
+		if (record == null) {
+			return;
+		}
+
+		double current = record.getStats().getTargetTemperature();
+		record.setTargetTemperature(NumericInputPolicy.parseOrDefault(rawValue, current));
 		updateInterface();
 	}
-	
-	
-	
-	public boolean validateInput(String input) {
-		if (input.length() > 4) {
-			return false;
-		}
 
-		if (!input.matches("\\d+")) {
-			return false;
-		}
-
-		try {
-			int value = Integer.parseInt(input);
-			if (value <= 99999) {
-				return true;
-			}
-
-		} catch (NumberFormatException e) {
-			return false;
-		}
-
-		return false;
-		}
-
-
-	private void updateInterface() {
-		if (selectedRecordProperty.getValue() == null) {
-			System.out.println("selectedStats is null");
+	/**
+	 * Команда поля Linear offset (Enter / потеря фокуса).
+	 */
+	public void applyLinearOffset(String rawValue) {
+		TemperatureRecord record = selectedRecord.get();
+		if (record == null) {
 			return;
 		}
 
-		TemperatureRecord tempRecord = selectedRecordProperty.getValue();
-		
-		if (tempRecord == null) {
-			System.out.println("TempRecord is null");
-			return;
-		}
-		
-		Localizator.bindText(typeProperty, tempRecord.getTcType());
-		timeStampProperty.set(tempRecord.getTimeStamp().format(dateTimeFormatter));
-		timeStepProperty.set(tempRecord.getTimeStep().toString());
-		pointsCountProperty.set(tempRecord.getPointsCount().toString());
-
-		TemperatureStats tempStats = tempRecord.getStats();
-		if (tempStats != null) {
-		
-		averageMaxProperty.set(tempStats.getAverageMax().toString());
-		averageMinProperty.set(tempStats.getAverageMin().toString());
-		relativeMaxProperty.set(tempStats.getRelativeMax().toString());
-		relativeMinProperty.set(tempStats.getRelativeMin().toString());
-		
-		linearOffsetProperty.set(tempStats.getLinearOffset().toString());
-		targetTemperatureProperty.set(tempStats.getTargetTemperature().toString());
-		
-		chartData.clear();
-		chartData.addAll(tempStats.getChartData());
-		yAxisLowerBoundProperty.set(tempStats.getyAxisLowerBound());
-		yAxisUpperBoundProperty.set(tempStats.getyAxisUpperBound());
-		
-		} else {
-			System.out.println("The file is empty");
-			String zero = "0.0";
-			averageMaxProperty.set(zero);
-			averageMinProperty.set(zero);
-			relativeMaxProperty.set(zero);
-			relativeMinProperty.set(zero);
-			linearOffsetProperty.set(zero);
-			targetTemperatureProperty.set(zero);
-			chartData.clear();
-			yAxisLowerBoundProperty.set(0.0);
-			yAxisUpperBoundProperty.set(10.0);
-		}
-
+		double current = record.getStats().getLinearOffset();
+		record.setLinearOffset(NumericInputPolicy.parseOrDefault(rawValue, current));
+		updateInterface();
 	}
 
-	
-	public void calculateFromManualInput() {
-		String text = manualInputProperty.getValue();
-		selectedRecordProperty.setValue(DataParser.parseFromText(text));
-		updateInterface();		
-	}
-
-	public void updateSelectedItem(TemperatureRecord temperatureRecord) {
-		selectedRecordProperty.set(temperatureRecord);
-	}
-
+	/**
+	 * Save: FileChooser + FileService.saveReport выбранной записи.
+	 */
 	public void saveSelectedToFile() {
-		System.out.println("save pressed");
-		LocalizationManager localManager = LocalizationManager.getInstance();
-		
-		if(localManager.isEnglish()) { 
-			localManager.setLocale(new Locale("ru", "RU"));	
-		} else {
-			localManager.setLocale(Locale.ENGLISH);
+		TemperatureRecord record = selectedRecord.get();
+		if (record == null) {
+			return;
+		}
+
+		java.io.File target = FileService.chooseSaveFile("report_" + record.getId() + ".txt");
+		if (target != null) {
+			FileService.saveReport(record, target);
 		}
 	}
-	
-	public void openSettingsWindow() {
-		System.out.println("Settings btn pressed");
+
+	/**
+	 * Get Report Table: отчёт выбранной записи в буфер обмена.
+	 */
+	public void getReport() {
+		ReportBuilder.copyReportToClipboard(selectedRecord.get());
 	}
 
-	public void getReport() {
-		ReportBuilder.buildReport(selectedRecordProperty.getValue());
+	/**
+	 * Settings: загрузка и применение настроек (сохранение на диск).
+	 */
+	public void applySettings(AppSettings newSettings) {
+		// TODO (этап «настройки окна»): скопировать поля newSettings в context.getSettings(),
+		//       context.persistSettings(), обновить локаль.
 	}
-	
+
+	/**
+	 * Открытие окна настроек (FXMLLoader + controllerFactory для SettingsView).
+	 */
+	public void openSettingsWindow() {
+		// TODO (этап «настройки»): FXMLLoader settings.fxml, controllerFactory -> new SettingsView(this),
+		//       новая Stage со сценой, modality над главным окном.
+	}
+
+	// ==================== ВНУТРЕННЕЕ ====================
+
+	/**
+	 * Переносит данные выбранной записи во UI-свойства.
+	 * Единственный «ридер» состояния — слушателей-пересчётчиков на полях нет.
+	 */
+	private void updateInterface() {
+		TemperatureRecord record = selectedRecord.get();
+		if (record == null) {
+			return;
+		}
+
+		typeProperty.set(context.getLocalization().getString(record.getTcType()));
+		timeStampProperty.set(record.getTimeStamp() == null ? "" : record.getTimeStamp().format(dateTimeFormatter));
+		timeStepProperty.set(String.valueOf(record.getTimeStep()));
+		pointsCountProperty.set(String.valueOf(record.getPointsCount()));
+
+		TemperatureStats stats = record.getStats();
+		if (stats == null) {
+			return;
+		}
+
+		averageMaxProperty.set(String.valueOf(stats.getAverageMax()));
+		averageMinProperty.set(String.valueOf(stats.getAverageMin()));
+		relativeMaxProperty.set(String.valueOf(stats.getRelativeMax()));
+		relativeMinProperty.set(String.valueOf(stats.getRelativeMin()));
+
+		linearOffsetProperty.set(String.valueOf(stats.getLinearOffset()));
+		targetTemperatureProperty.set(String.valueOf(stats.getTargetTemperature()));
+
+		chartData.clear();
+		for (double[] pair : DataProcessor.buildChartData(record.getPoints(), record.getTimeStep())) {
+			chartData.add(new XYChart.Data<Number, Number>(pair[0], pair[1]));
+		}
+
+		yAxisLowerBoundProperty.set(stats.getYAxisLowerBound());
+		yAxisUpperBoundProperty.set(stats.getYAxisUpperBound());
+	}
+
+	/**
+	 * Проверка ввода (тонкая обёртка над NumericInputPolicy для совместимости).
+	 */
+	public boolean validateInput(String input) {
+		return NumericInputPolicy.isSignedInteger(input);
+	}
+
+	// ==================== ДОСТУП К СЕРВИСАМ (для контроллеров) ====================
+
+	public LocalizationBinder binder() {
+		return context.getBinder();
+	}
+
+	public LocalizationManager getLocalization() {
+		return context.getLocalization();
+	}
+
+	public AppSettings settings() {
+		return context.getSettings();
+	}
+
+	// ==================== СВОЙСТВА ====================
+
 	public StringProperty typeProperty() {
 		return typeProperty;
 	}
-	
+
 	public StringProperty timeStampProperty() {
 		return timeStampProperty;
 	}
-	
+
 	public StringProperty timeStepProperty() {
 		return timeStepProperty;
 	}
-	
+
 	public StringProperty pointsCountProperty() {
 		return pointsCountProperty;
 	}
@@ -210,7 +331,7 @@ public class MainViewModel {
 	public StringProperty averageMaxProperty() {
 		return averageMaxProperty;
 	}
-	
+
 	public StringProperty averageMinProperty() {
 		return averageMinProperty;
 	}
@@ -218,38 +339,60 @@ public class MainViewModel {
 	public StringProperty relativeMaxProperty() {
 		return relativeMaxProperty;
 	}
-	
+
 	public StringProperty relativeMinProperty() {
 		return relativeMinProperty;
 	}
-	
+
 	public StringProperty linearOffsetProperty() {
 		return linearOffsetProperty;
 	}
-	
+
+	/** Целевая температура (имя зафиксировано OutputController/биндингами). */
 	public StringProperty tempSetProperty() {
 		return targetTemperatureProperty;
-	}
-
-	public ObservableList<XYChart.Data<Number, Number>> getChartData() {
-		return chartData;
-	}
-
-	public DoubleProperty yAxisLowerBoundProperty() {
-		return yAxisLowerBoundProperty;
-	}
-	
-	public DoubleProperty yAxisUpperBoundProperty() {
-		return yAxisUpperBoundProperty;
 	}
 
 	public StringProperty manualInputProperty() {
 		return manualInputProperty;
 	}
 
+	public ReadOnlyObjectProperty<String> scanStatusProperty() {
+		return scanStatusProperty.getReadOnlyProperty();
+	}
+
+	public DoubleProperty yAxisLowerBoundProperty() {
+		return yAxisLowerBoundProperty;
+	}
+
+	public DoubleProperty yAxisUpperBoundProperty() {
+		return yAxisUpperBoundProperty;
+	}
+
+	public ObservableList<XYChart.Data<Number, Number>> getChartData() {
+		return chartData;
+	}
+
 	public ObservableList<TemperatureRecord> getRecords() {
 		return records;
 	}
 
+	public ObjectProperty<TemperatureRecord> selectedRecordProperty() {
+		return selectedRecord;
+	}
+
+	/**
+	 * Свойство «идёт скан» — для scanBtn.disableProperty().
+	 */
+	public ReadOnlyBooleanProperty scanningProperty() {
+		return scanningProperty.getReadOnlyProperty();
+	}
+
+	/**
+	 * Активен ли сейчас скан (для блокировки кнопки Scan).
+	 */
+	public boolean isScanning() {
+		return scanningProperty.get();
+	}
 
 }

@@ -1,177 +1,123 @@
 package org.itpc_advanced.model;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 
-import javafx.scene.chart.XYChart;
-
-import org.itpc_advanced.service.DataProcessor;
-
+/**
+ * Расчётная статистика записи. Чистая модель: НЕ импортирует JavaFX
+ * и НЕ импортирует service-слой — только данные и геттеры.
+ *
+ * Экземпляр неизменяемый: пересчёт создаёт новый объект через
+ * DataProcessor.calculate(...) (см. TemperatureRecord.recalculateStats).
+ * Так невозможно получить рассинхронизацию min/max/average/relative
+ * после смены target или offset.
+ *
+ * Данные для графика (XYChart.Data) собирает view/ChartMapper из points + timeStep.
+ */
 public class TemperatureStats {
-	
-	private double targetTemperature;
-	private double linearOffset;
-	
-	private List<Double> filteredPoints = new ArrayList<>();
-	private List<Double> minTemperaturePoints = new ArrayList<>();
-	private List<Double> maxTemperaturePoints = new ArrayList<>();
-	
-	private double averageMin;
-	private double averageMax;
-	private double relativeMin;
-	private double relativeMax;
-	
-	private List<XYChart.Data<Number, Number>> chartData = new ArrayList<>();
-	private double[] chartBounds;
-	private double yAxisLowerBound;
-	private double yAxisUpperBound;
-	
 
+	private final double targetTemperature;
+	private final double linearOffset;
 
-	public TemperatureStats(List<Double> points, double timeStep) {
+	private final List<Double> filteredPoints;
+	private final List<Double> minTemperaturePoints;
+	private final List<Double> maxTemperaturePoints;
 
-		filteredPoints = DataProcessor.removeParasiticValues(points);
-		
-		List<Double> sortedTermperaturePoints = new ArrayList<Double>(filteredPoints);
-		Collections.sort(sortedTermperaturePoints);
-		chartBounds = DataProcessor.findChartBounds(sortedTermperaturePoints);
-		chartData = DataProcessor.getChartData(points, timeStep);		
-		yAxisLowerBound = chartBounds[0];
-		yAxisUpperBound = chartBounds[1];
-		
-		setLinearOffset(0.0);
-		if (sortedTermperaturePoints.size() > 20) {
-			minTemperaturePoints.addAll(sortedTermperaturePoints.subList(0, 10));
-			Collections.reverse(sortedTermperaturePoints);
-			maxTemperaturePoints.addAll(sortedTermperaturePoints.subList(0, 10));
-			targetTemperature = (double) DataProcessor.findTargetValue(sortedTermperaturePoints);
-			averageMin = DataProcessor.findAverage(minTemperaturePoints);
-			averageMax = DataProcessor.findAverage(maxTemperaturePoints);		
-			relativeMin = DataProcessor.findRelative(targetTemperature, averageMin);
-			relativeMax = DataProcessor.findRelative(targetTemperature, averageMax);
-		} else {
-			targetTemperature = 0.0;
-			averageMin = 0.0;
-			averageMax = 0.0;
-			relativeMin = 0.0;
-			relativeMax = 0.0;
-		}
-	}
-	
-	
-	public TemperatureStats(TemperatureStats stats) {
-		this.targetTemperature = stats.getTargetTemperature();
-		this.linearOffset = stats.getLinearOffset();
-		this.filteredPoints = stats.getFilteredPoints();
-		this.maxTemperaturePoints = stats.getMaxTemperaturePoints();
-		this.minTemperaturePoints = stats.getMinTemperaturePoints();
-		this.averageMax = stats.getAverageMax();
-		this.averageMin = stats.getAverageMin();
-		this.relativeMax = stats.getRelativeMax();
-		this.relativeMin = stats.getRelativeMin();
-		this.chartData = stats.getChartData();
-		this.chartBounds = stats.getChartBounds();
-		this.yAxisLowerBound = stats.getyAxisLowerBound();
-		this.yAxisUpperBound = stats.getyAxisUpperBound();
-	}
-	
-	
-	@Override 
-	public String toString() {
-		StringBuilder sb = new StringBuilder();
-		sb.append("Target: " + this.targetTemperature + "\n");
-		sb.append("Linear Offset: " + this.linearOffset + "\n");
-		sb.append("Avg Max: " + this.averageMax + "\n");
-		sb.append("Avg Min: " + this.averageMin + "\n");
-		sb.append("Rel Max: " + this.relativeMax + "\n");
-		sb.append("Rel Min: " + this.relativeMin + "\n");
-		sb.append("Lower Bound: " + this.yAxisLowerBound + "\n");
-		sb.append("Upper Bound: " + this.yAxisUpperBound + "\n");
-		
-		return sb.toString();
-		
+	private final double averageMin;
+	private final double averageMax;
+	private final double relativeMin;
+	private final double relativeMax;
+
+	private final double yAxisLowerBound;
+	private final double yAxisUpperBound;
+
+	/**
+	 * Пустая статистика: запись без точек (нулевые результаты, дефолтные границы).
+	 */
+	public TemperatureStats() {
+		this(0.0, 0.0, new ArrayList<Double>(), new ArrayList<Double>(), new ArrayList<Double>(),
+				0.0, 0.0, 0.0, 0.0, 0.0, 10.0);
 	}
 
-	
+	public TemperatureStats(double targetTemperature, double linearOffset,
+			List<Double> filteredPoints,
+			List<Double> minTemperaturePoints, List<Double> maxTemperaturePoints,
+			double averageMin, double averageMax,
+			double relativeMin, double relativeMax,
+			double yAxisLowerBound, double yAxisUpperBound) {
+		this.targetTemperature = targetTemperature;
+		this.linearOffset = linearOffset;
+		this.filteredPoints = filteredPoints;
+		this.minTemperaturePoints = minTemperaturePoints;
+		this.maxTemperaturePoints = maxTemperaturePoints;
+		this.averageMin = averageMin;
+		this.averageMax = averageMax;
+		this.relativeMin = relativeMin;
+		this.relativeMax = relativeMax;
+		this.yAxisLowerBound = yAxisLowerBound;
+		this.yAxisUpperBound = yAxisUpperBound;
+	}
+
 	public Double getTargetTemperature() {
 		return targetTemperature;
 	}
 
-	
-	public void setTargetTemperature(Double targetTemperature) {
-		this.targetTemperature = targetTemperature;
-	}
-
-	
 	public Double getLinearOffset() {
 		return linearOffset;
 	}
 
-	
-	public void setLinearOffset(Double linearOffset) {
-		this.linearOffset = linearOffset;
+	/**
+	 * Точки после фильтрации выбросов (X для графика = индекс * timeStep записи).
+	 */
+	public List<Double> getPoints() {
+		return filteredPoints;
 	}
-	
-	
+
 	public List<Double> getMinTemperaturePoints() {
 		return minTemperaturePoints;
 	}
 
-	
-	public void setMinTemperaturePoints(List<Double> minTemperaturePoints) {
-		this.minTemperaturePoints = minTemperaturePoints;
-	}
-
-	
 	public List<Double> getMaxTemperaturePoints() {
 		return maxTemperaturePoints;
 	}
 
-	
 	public Double getAverageMin() {
 		return averageMin;
 	}
-	
 
 	public Double getAverageMax() {
 		return averageMax;
 	}
 
-
 	public Double getRelativeMin() {
 		return relativeMin;
 	}
-
 
 	public Double getRelativeMax() {
 		return relativeMax;
 	}
 
-
-	public List<XYChart.Data<Number, Number>> getChartData() {
-		return chartData;
-	}
-
-
-	@Deprecated
-	public double[] getChartBounds() {
-		return chartBounds;
-	}
-
-
-	public List<Double> getFilteredPoints() {
-		return filteredPoints;
-	}
-
-
-	public double getyAxisLowerBound() {
+	public double getYAxisLowerBound() {
 		return yAxisLowerBound;
 	}
 
-
-	public double getyAxisUpperBound() {
+	public double getYAxisUpperBound() {
 		return yAxisUpperBound;
+	}
+
+	@Override
+	public String toString() {
+		StringBuilder sb = new StringBuilder();
+		sb.append("Target: ").append(targetTemperature).append("\n");
+		sb.append("Linear Offset: ").append(linearOffset).append("\n");
+		sb.append("Avg Max: ").append(averageMax).append("\n");
+		sb.append("Avg Min: ").append(averageMin).append("\n");
+		sb.append("Rel Max: ").append(relativeMax).append("\n");
+		sb.append("Rel Min: ").append(relativeMin).append("\n");
+		sb.append("Lower Bound: ").append(yAxisLowerBound).append("\n");
+		sb.append("Upper Bound: ").append(yAxisUpperBound).append("\n");
+
+		return sb.toString();
 	}
 
 }
