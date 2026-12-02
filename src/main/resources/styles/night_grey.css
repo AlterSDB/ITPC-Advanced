@@ -134,13 +134,12 @@
 	-fx-opacity: 0.25;
 }
 
-.default-color0.chart-series-area-fill {
-    -fx-fill: linear-gradient(#000000 20%, #008c00 65%, #f00000 100%);
-}
+/* .default-color0.chart-series-area-fill удалён: радиальный градиент
+   (оранжевое свечение) ставится программно в OutputController.applyAreaGlow(). */
 
-/* Styling the chart series line (for the first series) */
+/* Линия линейной характеристики: оранжевая (тон к градиенту области). */
 .default-color0.chart-series-line {
-    -fx-stroke: #4CAF50; /* Solid green line */
+    -fx-stroke: #FF8C00;
     -fx-stroke-width: 2px;
 }
 

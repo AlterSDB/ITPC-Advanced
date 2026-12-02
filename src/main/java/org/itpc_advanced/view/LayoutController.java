@@ -6,6 +6,7 @@ import javafx.event.ActionEvent;
 import javafx.fxml.FXML;
 import javafx.scene.control.Button;
 import javafx.scene.image.ImageView;
+import javafx.stage.Window;
 
 /**
  * Контроллер главного окна (layout.fxml). Поля/методы соответствуют FXML.
@@ -31,7 +32,8 @@ public class LayoutController {
 
 	@FXML
 	void onSettingsBtnAction(ActionEvent event) {
-		viewModel.openSettingsWindow();
+		Window owner = settingsBtn.getScene() == null ? null : settingsBtn.getScene().getWindow();
+		viewModel.openSettingsWindow(owner);
 	}
 
 }

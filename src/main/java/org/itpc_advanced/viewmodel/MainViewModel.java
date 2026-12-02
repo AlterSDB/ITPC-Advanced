@@ -1,5 +1,6 @@
 package org.itpc_advanced.viewmodel;
 
+import java.io.IOException;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
@@ -18,6 +19,7 @@ import org.itpc_advanced.service.LocalizationManager;
 import org.itpc_advanced.service.NumericInputPolicy;
 import org.itpc_advanced.service.ReportBuilder;
 import org.itpc_advanced.service.ScanService;
+import org.itpc_advanced.view.SettingsView;
 
 import javafx.beans.property.DoubleProperty;
 import javafx.beans.property.ObjectProperty;
@@ -31,7 +33,14 @@ import javafx.beans.property.SimpleStringProperty;
 import javafx.beans.property.StringProperty;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
+import javafx.fxml.FXMLLoader;
+import javafx.scene.Parent;
+import javafx.scene.Scene;
 import javafx.scene.chart.XYChart;
+import javafx.scene.image.Image;
+import javafx.stage.Modality;
+import javafx.stage.Stage;
+import javafx.stage.Window;
 
 /**
  * ViewModel главного окна. Командная модель: UI-полия вызывает методы,
@@ -49,6 +58,9 @@ public class MainViewModel {
 	private final AppContext context;
 
 	private ScanService scanService;
+
+	/** Окно настроек: повторное нажатие Settings закрывает уже открытое окно. */
+	private Stage settingsStage;
 
 	private final ObservableList<TemperatureRecord> records = FXCollections.observableArrayList();
 	private final ObservableList<XYChart.Data<Number, Number>> chartData = FXCollections.observableArrayList();
@@ -235,19 +247,67 @@ public class MainViewModel {
 	}
 
 	/**
-	 * Settings: загрузка и применение настроек (сохранение на диск).
+	 * Settings: применение настроек, сохранение на диск.
 	 */
 	public void applySettings(AppSettings newSettings) {
-		// TODO (этап «настройки окна»): скопировать поля newSettings в context.getSettings(),
-		//       context.persistSettings(), обновить локаль.
+		if (newSettings == null) {
+			return;
+		}
+
+		AppSettings current = context.getSettings();
+		current.setPortName(newSettings.getPortName());
+		current.setBaudRate(newSettings.getBaudRate());
+		current.setDemoMode(newSettings.isDemoMode());
+		current.setShuffleValues(newSettings.isShuffleValues());
+		current.setMaxDeviation(newSettings.getMaxDeviation());
+		current.setConnectionTimeoutMs(newSettings.getConnectionTimeoutMs());
+		current.setScanTimeoutMs(newSettings.getScanTimeoutMs());
+		current.setLanguage(newSettings.getLanguage());
+
+		context.persistSettings();
+
+		System.out.println("[MainViewModel] settings applied: port=" + current.getPortName()
+				+ ", demoMode=" + current.isDemoMode() + ", shuffle=" + current.isShuffleValues()
+				+ ", maxDeviation=" + current.getMaxDeviation() + ", connectionTimeoutMs="
+				+ current.getConnectionTimeoutMs() + ", language=" + current.getLanguage());
 	}
 
 	/**
 	 * Открытие окна настроек (FXMLLoader + controllerFactory для SettingsView).
 	 */
-	public void openSettingsWindow() {
-		// TODO (этап «настройки»): FXMLLoader settings.fxml, controllerFactory -> new SettingsView(this),
-		//       новая Stage со сценой, modality над главным окном.
+	public void openSettingsWindow(Window owner) {
+		if (settingsStage != null && settingsStage.isShowing()) {
+			settingsStage.close();
+			return;
+		}
+
+		try {
+			FXMLLoader loader = new FXMLLoader(getClass().getResource("/fxml/settings.fxml"));
+			loader.setControllerFactory(clazz -> SettingsView.class.equals(clazz) ? new SettingsView(this) : null);
+			Parent root = loader.load();
+			SettingsView controller = loader.getController();
+
+			Stage stage = new Stage();
+			stage.setScene(new Scene(root));
+			stage.setResizable(false);
+			stage.getIcons().add(new Image("/images/logo.png"));
+			context.getBinder().bindText(stage.titleProperty(), "settings.label");
+			// Закрытое окно не должно оставлять привязки на глобальном бандле.
+			stage.setOnHidden(event -> {
+				context.getBinder().unbindText(stage.titleProperty());
+				controller.releaseBindings();
+			});
+			if (owner != null) {
+				stage.initOwner(owner);
+				stage.initModality(Modality.WINDOW_MODAL);
+			}
+			stage.setAlwaysOnTop(true);
+			settingsStage = stage;
+			stage.show();
+		} catch (IOException e) {
+			System.out.println("[MainViewModel] openSettingsWindow failed: " + e.getMessage());
+			e.printStackTrace();
+		}
 	}
 
 	// ==================== ВНУТРЕННЕЕ ====================
