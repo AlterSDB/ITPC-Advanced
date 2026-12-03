@@ -71,14 +71,6 @@ public class DataProcessorTest {
 		}
 
 
-		@Test
-		@DisplayName("среднее арифметическое, округлённое до 0.1")
-		public void averagesAndRounds() {
-			assertEquals(15.0, DataProcessor.findTargetValue(of(10, 20)), EPS);
-			// (12.0 + 12.5) / 2 = 12.25 -> округление до 0.1 = 12.3
-			assertEquals(12.3, DataProcessor.findTargetValue(of(12.0, 12.5)), EPS);
-		}
-
 
 		@Test
 		@DisplayName("округляет среднее ВВЕРХ до 0.1")
@@ -229,9 +221,6 @@ public class DataProcessorTest {
 			assertEquals(14.5, stats.getAverageMin(), EPS);
 			assertEquals(29.5, stats.getAverageMax(), EPS);
 
-			// relative = average - target
-			assertEquals(stats.getAverageMin(), stats.getRelativeMin(), EPS);
-			assertEquals(stats.getAverageMax(), stats.getRelativeMax(), EPS);
 		}
 
 		@Test

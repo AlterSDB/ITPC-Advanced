@@ -339,6 +339,7 @@ public class MainViewModel {
 
 		linearOffsetProperty.set(String.valueOf(stats.getLinearOffset()));
 		targetTemperatureProperty.set(String.valueOf(stats.getTargetTemperature()));
+	
 
 		chartData.clear();
 		for (double[] pair : DataProcessor.buildChartData(record.getPoints(), record.getTimeStep())) {

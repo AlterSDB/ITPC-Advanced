@@ -65,8 +65,8 @@ public final class DataProcessor {
 		for (double value : values) {
 			sum += roundToTenth(value);
 		}
-
-		return roundToTenth(sum / values.size());
+		
+		return Math.round(roundToTenth(sum / values.size()) / 10) * 10;	
 	}
 
 	/**
@@ -187,7 +187,8 @@ public final class DataProcessor {
 	 * Полный расчёт статистики по точкам (дефолтное отклонение выбросов).
 	 */
 	public static TemperatureStats calculate(List<Double> points, double timeStep) {
-		return calculate(points, timeStep, 0.0, 0.0, DEFAULT_MAX_DEVIATION);
+		double targetValue = DataProcessor.findTargetValue(points);
+		return calculate(points, timeStep, targetValue, 0.0, DEFAULT_MAX_DEVIATION);
 	}
 
 	/**
@@ -228,7 +229,7 @@ public final class DataProcessor {
 	 * Округление до 0.1 (один раз вместо двойного Math.round в старом коде).
 	 */
 	private static double roundToTenth(double value) {
-		return Math.round(value * 10) / 10.0;
+		return Math.round(value * 10) / 10.0;	
 	}
 
 }
