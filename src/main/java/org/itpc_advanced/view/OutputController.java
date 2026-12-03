@@ -5,20 +5,24 @@ import org.itpc_advanced.viewmodel.MainViewModel;
 
 import javafx.animation.FadeTransition;
 import javafx.application.Platform;
-import javafx.collections.ObservableList;
 import javafx.event.ActionEvent;
 import javafx.fxml.FXML;
+import javafx.geometry.Bounds;
+import javafx.geometry.Point2D;
 import javafx.geometry.Side;
+import javafx.scene.Group;
 import javafx.scene.Node;
 import javafx.scene.chart.AreaChart;
 import javafx.scene.chart.NumberAxis;
 import javafx.scene.chart.XYChart;
 import javafx.scene.control.Button;
 import javafx.scene.control.TextField;
+import javafx.scene.layout.Pane;
 import javafx.scene.paint.Color;
 import javafx.scene.paint.CycleMethod;
 import javafx.scene.paint.RadialGradient;
 import javafx.scene.paint.Stop;
+import javafx.scene.shape.Circle;
 import javafx.scene.shape.Shape;
 import javafx.scene.text.Text;
 import javafx.util.Duration;
@@ -34,6 +38,18 @@ public class OutputController {
 
 	/** Задержка перед анимацией, мс (как в легаси VisualFX.fadeTransition). */
 	private static final int FADE_DELAY_MS = 200;
+
+	/** Радиус радиального свечения, доля от размеров области заливки. */
+	private static final double GLOW_RADIUS = 0.75;
+
+	/** Радиус маркера пика, пиксели. */
+	private static final double PEAK_MARKER_RADIUS = 5.0;
+
+	/** Стиль-класс узла заливки области серии (служебный селектор JavaFX). */
+	private static final String AREA_FILL_STYLE_CLASS = "chart-series-area-fill";
+
+	/** Стиль-класс цвета серии по умолчанию: мешает программному fill. */
+	private static final String SERIES_DEFAULT_COLOR_CLASS = "default-color0";
 
 	@FXML
 	private Text tempText;
@@ -93,6 +109,15 @@ public class OutputController {
 	/** Текущая анимация: для остановки при быстром переключении записей. */
 	private FadeTransition chartAnimation;
 
+	/**
+	 * Узел заливки области серии. Кэшируется: после снятия styleClass
+	 * найти его по селектору уже нельзя (см. resolveAreaFill).
+	 */
+	private Shape areaFill;
+
+	/** Маркер самой высокой точки графика (оверлей над чартом). */
+	private Circle peakMarker;
+
 	public OutputController(MainViewModel viewModel) {
 		this.viewModel = viewModel;
 	}
@@ -148,8 +173,13 @@ public class OutputController {
 		yAxis.lowerBoundProperty().bind(viewModel.yAxisLowerBoundProperty());
 		yAxis.upperBoundProperty().bind(viewModel.yAxisUpperBoundProperty());
 
-		// Градиент области применяется после первого layout (node ещё не создан до него).
+		// Пересчёт центра градиента и маркера после первого layout.
 		Platform.runLater(() -> applyAreaGlow());
+
+		// Пересчёт при изменении размеров окна: центр в долях bbox остаётся
+		// точным, но маркер (в пикселях) нужно сдвинуть.
+		areaChart.layoutBoundsProperty().addListener(
+				(obs, oldB, newB) -> scheduleGlow());
 	}
 
 	/**
@@ -177,60 +207,138 @@ public class OutputController {
 		chartAnimation.setOnFinished(event -> chartNode.setOpacity(1.0));
 		chartAnimation.play();
 
-		// Пересчитываем центр градиента под новую максимальную точку.
-		Platform.runLater(() -> applyAreaGlow());
+		// Пересчитываем центр градиента и маркер под новую максимальную точку.
+		scheduleGlow();
 	}
 
 	/**
-	 * Радиальный градиент области под линией: оранжевое свечение
-	 * с центром в точке максимального значения, затухающее к краям.
+	 * Оверлей пика: радиальное свечение области + маркер на максимуме.
 	 *
-	 * Стиль из CSS (.chart-series-area-fill) удаляется со styleClass,
-	 * чтобы CSS-движок не переопределил программный fill на следующий layout.
+	 * Координаты берутся из осей (getDisplayPosition) и переводятся в
+	 * локальную систему узла заливки: RadialGradient с proportional=true
+	 * считает фокус в долях bounding box УЗЛА, а не области построения.
 	 */
 	private void applyAreaGlow() {
-		ObservableList<XYChart.Data<Number, Number>> data = viewModel.getChartData();
-		if (data.isEmpty()) {
+		XYChart.Data<Number, Number> peak = findPeakPoint();
+		if (peak == null) {
+			hidePeakMarker();
 			return;
 		}
 
-		double maxY = -Double.MAX_VALUE;
-		double atX = 0;
-		for (XYChart.Data<Number, Number> d : data) {
-			double y = d.getYValue().doubleValue();
-			if (y > maxY) {
-				maxY = y;
-				atX = d.getXValue().doubleValue();
+		double chartX = xAxis.getDisplayPosition(peak.getXValue().doubleValue());
+		double chartY = yAxis.getDisplayPosition(peak.getYValue().doubleValue());
+
+		Shape fill = resolveAreaFill();
+		if (fill != null) {
+			Bounds bounds = fill.getBoundsInLocal();
+			if (bounds.getWidth() > 0 && bounds.getHeight() > 0) {
+				Point2D local = fill.sceneToLocal(areaChart.localToScene(chartX, chartY));
+				double focusX = (local.getX() - bounds.getMinX()) / bounds.getWidth();
+				double focusY = (local.getY() - bounds.getMinY()) / bounds.getHeight();
+				fill.setFill(buildGlow(focusX, focusY));
 			}
 		}
 
-		double rangeX = xAxis.getUpperBound() - xAxis.getLowerBound();
-		double rangeY = yAxis.getUpperBound() - yAxis.getLowerBound();
-		if (rangeX == 0 || rangeY == 0) {
-			return;
+		updatePeakMarker(chartX, chartY);
+	}
+
+	/**
+	 * Точка с максимальным значением Y (null если данных нет).
+	 */
+	private XYChart.Data<Number, Number> findPeakPoint() {
+		XYChart.Data<Number, Number> peak = null;
+		for (XYChart.Data<Number, Number> d : viewModel.getChartData()) {
+			if (d == null || d.getXValue() == null || d.getYValue() == null) {
+				continue;
+			}
+			if (peak == null || d.getYValue().doubleValue() > peak.getYValue().doubleValue()) {
+				peak = d;
+			}
 		}
+		return peak;
+	}
 
-		double relX = (atX - xAxis.getLowerBound()) / rangeX;
-		double relY = (yAxis.getUpperBound() - maxY) / rangeY;
-
-		RadialGradient glow = new RadialGradient(
-				0, 0,
-				relX, relY,
-				0.6, true,
-				CycleMethod.NO_CYCLE,
-				new Stop(0, Color.rgb(255, 165, 0, 0.55)),
-				new Stop(0.4, Color.rgb(255, 140, 0, 0.2)),
+	/**
+	 * Оранжевое свечение: центр непрозрачный, к краям — прозрачность.
+	 */
+	private static RadialGradient buildGlow(double focusX, double focusY) {
+		return new RadialGradient(0, 0, focusX, focusY, GLOW_RADIUS, true, CycleMethod.NO_CYCLE,
+				new Stop(0.0, Color.rgb(255, 165, 0, 0.65)),
+				new Stop(0.45, Color.rgb(255, 140, 0, 0.22)),
 				new Stop(1.0, Color.TRANSPARENT));
+	}
 
-		for (Node node : areaChart.lookupAll(".chart-series-area-fill")) {
-			if (node instanceof Shape) {
-				Shape fill = (Shape) node;
-				// Убираем styleClass, чтобы CSS-правило не перетирало наш fill.
-				fill.getStyleClass().remove("chart-series-area-fill");
-				fill.getStyleClass().remove("default-color0");
-				fill.setFill(glow);
+	/**
+	 * Узел заливки серии. Ищется один раз и запоминается: собственный
+	 * styleClass снимается, поэтому повторный поиск по селектору не сработает.
+	 *
+	 * Класс default-color0 снимается со всех серий сразу, иначе modena.css
+	 * перетирает программный fill своими CHART_COLOR_n.
+	 */
+	private Shape resolveAreaFill() {
+		Node seriesNode = series.getNode();
+		if (areaFill != null && areaFill.getParent() == seriesNode) {
+			return areaFill;
+		}
+
+		areaFill = null;
+		if (!(seriesNode instanceof Group)) {
+			return null;
+		}
+
+		for (Node child : ((Group) seriesNode).getChildren()) {
+			if (!(child instanceof Shape)) {
+				continue;
+			}
+			Shape shape = (Shape) child;
+			boolean isArea = shape.getStyleClass().contains(AREA_FILL_STYLE_CLASS)
+					|| shape.getFill() instanceof RadialGradient;
+			if (isArea) {
+				shape.getStyleClass().removeAll(AREA_FILL_STYLE_CLASS);
+				shape.getStyleClass().removeAll(SERIES_DEFAULT_COLOR_CLASS);
+				areaFill = shape;
+				break;
 			}
 		}
+		return areaFill;
+	}
+
+	/**
+	 * Маркер пика кладётся в родителя чарта (добавляется последним -> рисуется
+	 * поверх линии). Координаты передаются из системы AreaChart.
+	 */
+	private void updatePeakMarker(double chartX, double chartY) {
+		Pane host = areaChart.getParent() instanceof Pane ? (Pane) areaChart.getParent() : null;
+		if (host == null) {
+			return;
+		}
+
+		if (peakMarker == null) {
+			peakMarker = new Circle(PEAK_MARKER_RADIUS);
+			peakMarker.setFill(Color.web("#FFA500"));
+			peakMarker.setStroke(Color.web("#FFE0B2"));
+			peakMarker.setStrokeWidth(1.5);
+			peakMarker.setMouseTransparent(true);
+			host.getChildren().add(peakMarker);
+		}
+
+		Point2D local = host.sceneToLocal(areaChart.localToScene(chartX, chartY));
+		peakMarker.setTranslateX(local.getX());
+		peakMarker.setTranslateY(local.getY());
+		peakMarker.setVisible(true);
+	}
+
+	private void hidePeakMarker() {
+		if (peakMarker != null) {
+			peakMarker.setVisible(false);
+		}
+	}
+
+	/**
+	 * Пересчёт оверлея на следующей итерации FX-потока (после layout).
+	 */
+	private void scheduleGlow() {
+		Platform.runLater(() -> applyAreaGlow());
 	}
 
 	/**

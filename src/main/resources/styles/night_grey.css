@@ -114,8 +114,8 @@
 /*				 CHART SECTION			 */
 
   .chart-series-line.series0 {
-      -fx-stroke: chocolate;
-      -fx-stroke-width: 3px;
+      -fx-stroke: #FF8C00;
+      -fx-stroke-width: 4px;
   }
 
 .chart-plot-background {
@@ -137,10 +137,10 @@
 /* .default-color0.chart-series-area-fill удалён: радиальный градиент
    (оранжевое свечение) ставится программно в OutputController.applyAreaGlow(). */
 
-/* Линия линейной характеристики: оранжевая (тон к градиенту области). */
+/* Линия линейной характеристики: оранжевая, толстая (тон к градиенту области). */
 .default-color0.chart-series-line {
     -fx-stroke: #FF8C00;
-    -fx-stroke-width: 2px;
+    -fx-stroke-width: 4px;
 }
 
 .chart,

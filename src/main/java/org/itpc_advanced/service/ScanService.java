@@ -5,6 +5,7 @@ import java.util.function.Consumer;
 
 import org.itpc_advanced.model.TemperatureRecord;
 
+import javafx.application.Platform;
 import javafx.concurrent.Task;
 
 /**
@@ -81,14 +82,20 @@ public class ScanService {
 			}
 		});
 
-		// У Task нет onDone: завершение (успех/ошибка/отмена) ловим по
-		// переходу состояния в READY — все колбэки идут на FX-поток.
+		// У Task нет onDone, и в READY он не возвращается (жизнь Task:
+		// READY -> RUNNING -> SUCCEEDED|FAILED|CANCELLED). Значит завершение
+		// ловим по переходу в ЛЮБОЕ терминальное состояние, иначе колбэк
+		// не наступил бы никогда и кнопка Scan осталась бы заблокированной.
 		scanTask.stateProperty().addListener((obs, oldState, newState) -> {
-			if (newState == javafx.concurrent.Worker.State.READY && oldState != javafx.concurrent.Worker.State.READY) {
-				System.out.println("[ScanService] scan done (final callback)");
-				if (onDone != null) {
-					onDone.accept(null);
+			if (isTerminal(newState)) {
+				System.out.println("[ScanService] scan finished in state " + newState);
+				if (onDone == null) {
+					return;
 				}
+				// runLater: пропускаем на тот же вызов сначала onSucceeded/
+				// onFailed/onCancelled (Task дёргает их сразу за сменой
+				// состояния), и только потом разблокируем кнопку.
+				Platform.runLater(() -> onDone.accept(null));
 			}
 		});
 
@@ -107,6 +114,15 @@ public class ScanService {
 		if (scanTask != null) {
 			scanTask.cancel(true);
 		}
+	}
+
+	/**
+	 * Завершённое ли состояние Task (успех, ошибка или отмена).
+	 */
+	private static boolean isTerminal(javafx.concurrent.Worker.State state) {
+		return state == javafx.concurrent.Worker.State.SUCCEEDED
+				|| state == javafx.concurrent.Worker.State.FAILED
+				|| state == javafx.concurrent.Worker.State.CANCELLED;
 	}
 
 	/**
