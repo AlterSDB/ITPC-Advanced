@@ -29,7 +29,8 @@
 │       │   │   │                           LocalizationManager/Binder, ReportBuilder,
 │       │   │   │                           FileService, NumericInputPolicy, TextFormatterFactory
 │       │   │   ├── view/                 — LayoutController, InputController,
-│       │   │   │                           OutputController, SettingsView, ChartMapper
+│       │   │   │                           OutputController, PeakAreaChart (AreaChart
+│       │   │   │                           с маркером/свечением пика), SettingsView, ChartMapper
 │       │   │   ├── viewmodel/            — MainViewModel
 │       │   │   └── utils/                — Log, VisualFX (оба намеренно не реализованы)
 │       │   └── resources/

@@ -341,8 +341,12 @@ public class MainViewModel {
 		targetTemperatureProperty.set(String.valueOf(stats.getTargetTemperature()));
 	
 
+		// График строится по тем же отфильтрованным точкам, из которых
+		// считаются границы оси Y (TemperatureStats.getPoints). Сырые
+		// record.getPoints() содержат выбросы, уходящие за yAxis bounds:
+		// пик такой точки попадает в область вне графика.
 		chartData.clear();
-		for (double[] pair : DataProcessor.buildChartData(record.getPoints(), record.getTimeStep())) {
+		for (double[] pair : DataProcessor.buildChartData(stats.getPoints(), record.getTimeStep())) {
 			chartData.add(new XYChart.Data<Number, Number>(pair[0], pair[1]));
 		}
 
