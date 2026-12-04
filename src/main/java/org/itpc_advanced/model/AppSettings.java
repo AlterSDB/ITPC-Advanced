@@ -15,6 +15,9 @@ public class AppSettings {
 	private int scanTimeoutMs;
 	private String language;
 
+	/** Писать дамп каждой сканированной сессии в records/rec_<дата>_<время>. */
+	private boolean dumpSessions;
+
 	public AppSettings() {
 		// Значения по умолчанию
 		this.portName = "COM1";
@@ -25,6 +28,7 @@ public class AppSettings {
 		this.connectionTimeoutMs = 5000;
 		this.scanTimeoutMs = 10000;
 		this.language = "ru";
+		this.dumpSessions = true;
 	}
 
 	public String getPortName() {
@@ -89,6 +93,14 @@ public class AppSettings {
 
 	public void setLanguage(String language) {
 		this.language = language;
+	}
+
+	public boolean isDumpSessions() {
+		return dumpSessions;
+	}
+
+	public void setDumpSessions(boolean dumpSessions) {
+		this.dumpSessions = dumpSessions;
 	}
 
 }

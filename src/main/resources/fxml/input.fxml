@@ -32,6 +32,11 @@
             <Font size="24.0" />
          </font>
       </Button>
+      <Button fx:id="loadFromFolderBtn" layoutX="55.0" layoutY="505.0" mnemonicParsing="false" onAction="#onLoadFromFolderAction" prefHeight="25.0" prefWidth="181.0" text="Load from folder">
+         <font>
+            <Font size="12.0" />
+         </font>
+      </Button>
       <Button fx:id="saveBtn" layoutX="363.0" layoutY="450.0" mnemonicParsing="false" onAction="#onSaveBtnAction" prefHeight="50.0" prefWidth="60.0" text="Save" />
       <GridPane layoutX="55.0" layoutY="390.0" prefHeight="50.0" prefWidth="100.0">
         <columnConstraints>

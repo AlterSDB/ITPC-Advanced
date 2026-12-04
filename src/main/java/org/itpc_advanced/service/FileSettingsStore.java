@@ -88,6 +88,11 @@ public class FileSettingsStore implements SettingsStore {
 			settings.setLanguage(language);
 		}
 
+		Boolean dumpSessions = getBoolean(properties, "dumpSessions");
+		if (dumpSessions != null) {
+			settings.setDumpSessions(dumpSessions);
+		}
+
 		return settings;
 	}
 
@@ -109,6 +114,7 @@ public class FileSettingsStore implements SettingsStore {
 			writer.write("connectionTimeoutMs = " + settings.getConnectionTimeoutMs() + System.lineSeparator());
 			writer.write("scanTimeoutMs = " + settings.getScanTimeoutMs() + System.lineSeparator());
 			writer.write("language = " + settings.getLanguage() + System.lineSeparator());
+			writer.write("dumpSessions = " + settings.isDumpSessions() + System.lineSeparator());
 		} catch (IOException e) {
 			System.err.println("Could not save settings to " + file.getAbsolutePath() + ": " + e.getMessage());
 		} finally {

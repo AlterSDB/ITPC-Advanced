@@ -57,6 +57,9 @@ public class InputController {
 	private Button scanBtn;
 
 	@FXML
+	private Button loadFromFolderBtn;
+
+	@FXML
 	private Button saveBtn;
 
 	@FXML
@@ -71,6 +74,7 @@ public class InputController {
 	@FXML
 	void initialize() {
 		scanBtn.disableProperty().bind(viewModel.scanningProperty());
+		loadFromFolderBtn.disableProperty().bind(viewModel.scanningProperty());
 		setupTable();
 		bindValueElements();
 		bindLocalizedLabels();
@@ -98,7 +102,15 @@ public class InputController {
 	 */
 	@FXML
 	void onSaveBtnAction(ActionEvent event) {
-		viewModel.saveSelectedToFile();
+		viewModel.saveSelectedToFile(saveBtn.getScene().getWindow());
+	}
+
+	/**
+	 * Загрузить из папки: DirectoryChooser -> дамп сессии в таблицу.
+	 */
+	@FXML
+	void onLoadFromFolderAction(ActionEvent event) {
+		viewModel.loadFromDirectory(loadFromFolderBtn.getScene().getWindow());
 	}
 
 	private void setupTable() {
@@ -153,6 +165,7 @@ public class InputController {
 	 */
 	private void bindLocalizedLabels() {
 		viewModel.binder().bindText(scanBtn.textProperty(), "button.scan");
+		viewModel.binder().bindText(loadFromFolderBtn.textProperty(), "button.load.folder");
 		viewModel.binder().bindText(saveBtn.textProperty(), "button.save");
 		viewModel.binder().bindText(calculateBtn.textProperty(), "button.calculate");
 		viewModel.binder().bindText(timeStampText.textProperty(), "df.timestamp");

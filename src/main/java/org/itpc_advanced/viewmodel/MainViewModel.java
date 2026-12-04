@@ -149,6 +149,7 @@ public class MainViewModel {
 	/**
 	 * Результат скана (FX-поток): обновляем репозиторий и таблицу,
 	 * автовбираем первую запись, чтобы сразу показать поля и график.
+	 * Если dumpSessions == true, сохраняем сессию на диск.
 	 */
 	private void onScanSucceeded(List<TemperatureRecord> scanned) {
 		List<TemperatureRecord> safe = scanned == null ? new ArrayList<TemperatureRecord>() : scanned;
@@ -161,6 +162,13 @@ public class MainViewModel {
 
 		if (!records.isEmpty()) {
 			updateSelectedItem(records.get(0));
+		}
+
+		// Дамп сессии на диск (синхронно, 8 файлов ~100 строк — единицы мс).
+		if (context.getSettings().isDumpSessions() && !safe.isEmpty()) {
+			java.io.File dumpDir = FileService.defaultDumpDirectory();
+			FileService.saveDump(dumpDir, safe);
+			scanStatusProperty.set("Scan done: " + safe.size() + " files, saved to " + dumpDir.getName());
 		}
 	}
 
@@ -226,16 +234,58 @@ public class MainViewModel {
 
 	/**
 	 * Save: FileChooser + FileService.saveReport выбранной записи.
+	 *
+	 * @param owner окно-владелец диалога выбора файла
 	 */
-	public void saveSelectedToFile() {
+	public void saveSelectedToFile(Window owner) {
 		TemperatureRecord record = selectedRecord.get();
 		if (record == null) {
 			return;
 		}
 
-		java.io.File target = FileService.chooseSaveFile("report_" + record.getId() + ".txt");
+		java.io.File target = FileService.chooseSaveFile("report_" + record.getId() + ".txt", owner);
 		if (target != null) {
 			FileService.saveReport(record, target);
+		}
+	}
+
+	/**
+	 * Загрузка сессии из папки records/rec_...: DirectoryChooser ->
+	 * FileService.loadDump -> полная замена таблицы. Кнопки блокируются
+	 * на время загрузки.
+	 *
+	 * @param owner окно-владелец диалога выбора папки
+	 */
+	public void loadFromDirectory(Window owner) {
+		if (isScanning()) {
+			System.out.println("[MainViewModel] loadFromDirectory ignored: busy");
+			return;
+		}
+
+		scanningProperty.set(true);
+		try {
+			java.io.File dir = FileService.chooseRecordsDirectory(owner);
+			if (dir == null) {
+				// Отмена диалога.
+				return;
+			}
+
+			List<TemperatureRecord> loaded = FileService.loadDump(dir);
+			if (loaded.isEmpty()) {
+				scanStatusProperty.set("No records in: " + dir.getName());
+				return;
+			}
+
+			recordsDatabase.setRecords(loaded);
+			records.clear();
+			records.addAll(recordsDatabase.getRecords());
+			scanStatusProperty.set("Loaded: " + loaded.size() + " files from " + dir.getName());
+
+			if (!records.isEmpty()) {
+				updateSelectedItem(records.get(0));
+			}
+		} finally {
+			scanningProperty.set(false);
 		}
 	}
 
@@ -263,6 +313,7 @@ public class MainViewModel {
 		current.setConnectionTimeoutMs(newSettings.getConnectionTimeoutMs());
 		current.setScanTimeoutMs(newSettings.getScanTimeoutMs());
 		current.setLanguage(newSettings.getLanguage());
+		current.setDumpSessions(newSettings.isDumpSessions());
 
 		context.persistSettings();
 

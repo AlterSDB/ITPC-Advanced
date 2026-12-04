@@ -1,5 +1,6 @@
 package org.itpc_advanced.service;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import org.itpc_advanced.exception.DataParseException;
@@ -344,6 +345,80 @@ public class DataParserTest {
 			Assertions.assertEquals(copy.length, data.length);
 			for (int i = 0; i < data.length; i++) {
 				Assertions.assertEquals(copy[i], data[i]);
+			}
+		}
+
+	// ==================== parseValuesFromDump ====================
+
+		@Test
+		@DisplayName("dump: положительные значения построчно")
+		public void dumpPositiveValues() {
+			String text = "46.7\r\n44.0\r\n46.7\r\n";
+			List<Double> values = DataParser.parseValuesFromDump(text);
+			Assertions.assertEquals(3, values.size());
+			Assertions.assertEquals(46.7, values.get(0), 1e-9);
+			Assertions.assertEquals(44.0, values.get(1), 1e-9);
+			Assertions.assertEquals(46.7, values.get(2), 1e-9);
+		}
+
+		@Test
+		@DisplayName("dump: отрицательные значения сохраняют знак")
+		public void dumpNegativeValues() {
+			String text = "-123.4\n-0.5\n46.7\n";
+			List<Double> values = DataParser.parseValuesFromDump(text);
+			Assertions.assertEquals(3, values.size());
+			Assertions.assertEquals(-123.4, values.get(0), 1e-9);
+			Assertions.assertEquals(-0.5, values.get(1), 1e-9);
+			Assertions.assertEquals(46.7, values.get(2), 1e-9);
+		}
+
+		@Test
+		@DisplayName("dump: целые числа без дробной части")
+		public void dumpIntegerValues() {
+			String text = "0\n100\n-50\n";
+			List<Double> values = DataParser.parseValuesFromDump(text);
+			Assertions.assertEquals(3, values.size());
+			Assertions.assertEquals(0.0, values.get(0), 1e-9);
+			Assertions.assertEquals(100.0, values.get(1), 1e-9);
+			Assertions.assertEquals(-50.0, values.get(2), 1e-9);
+		}
+
+		@Test
+		@DisplayName("dump: пустой текст -> пустой список")
+		public void dumpEmptyText() {
+			Assertions.assertTrue(DataParser.parseValuesFromDump(null).isEmpty());
+			Assertions.assertTrue(DataParser.parseValuesFromDump("").isEmpty());
+			Assertions.assertTrue(DataParser.parseValuesFromDump("   \n\n  ").isEmpty());
+		}
+
+		@Test
+		@DisplayName("dump: пустые строки и мусор пропускаются")
+		public void dumpSkipsBlankAndGarbage() {
+			String text = "46.7\n\n# comment\nnot_a_number\n-12.5\n";
+			List<Double> values = DataParser.parseValuesFromDump(text);
+			Assertions.assertEquals(2, values.size());
+			Assertions.assertEquals(46.7, values.get(0), 1e-9);
+			Assertions.assertEquals(-12.5, values.get(1), 1e-9);
+		}
+
+		@Test
+		@DisplayName("dump: round-trip через String.valueOf")
+		public void dumpRoundTrip() {
+			List<Double> original = new ArrayList<Double>();
+			original.add(46.7);
+			original.add(-123.4);
+			original.add(0.0);
+			original.add(1000.0);
+
+			StringBuilder sb = new StringBuilder();
+			for (double v : original) {
+				sb.append(v).append('\n');
+			}
+
+			List<Double> parsed = DataParser.parseValuesFromDump(sb.toString());
+			Assertions.assertEquals(original.size(), parsed.size());
+			for (int i = 0; i < original.size(); i++) {
+				Assertions.assertEquals(original.get(i), parsed.get(i), 1e-9);
 			}
 		}
 

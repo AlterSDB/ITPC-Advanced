@@ -152,6 +152,36 @@ public final class DataParser {
 	}
 
 	/**
+	 * Парсинг текста дампа: по одному числу (со знаком и десятичной точкой)
+	 * на строку. Пустые строки и строки-мусор пропускаются. В отличие от
+	 * parseRecordFromString, символ MINUS ('-') РАЗРЕШЁН — иначе отрицательные
+	 * температуры (демо-файлы 4/5/7/8/9) теряли бы знак.
+	 *
+	 * @param text содержимое fileN.txt (может быть null/пусто)
+	 * @return список значений; пустой если text == null или нет чисел
+	 */
+	public static List<Double> parseValuesFromDump(String text) {
+		List<Double> values = new ArrayList<Double>();
+		if (text == null || text.trim().isEmpty()) {
+			return values;
+		}
+
+		for (String line : text.split("\\r?\\n")) {
+			String trimmed = line.trim();
+			if (trimmed.isEmpty()) {
+				continue;
+			}
+			try {
+				values.add(Double.valueOf(Double.parseDouble(trimmed)));
+			} catch (NumberFormatException ignored) {
+				// Пропускаем нечисловую строку (комментарий, мусор).
+			}
+		}
+
+		return values;
+	}
+
+	/**
 	 * Ключ локализации типа ТЦ по номеру в пакете (1..5).
 	 */
 	public static String tcTypeOf(int tcCode) throws DataParseException {
