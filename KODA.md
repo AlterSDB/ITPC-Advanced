@@ -115,11 +115,6 @@ mvn exec:java -Dexec.mainClass="org.itpc_advanced.App"
 - JRE-минимум для запуска: Java 8.
 
 ## ⏳ Известные незавершённые места (refactored)
-- `MainViewModel.openSettingsWindow()` (~L249) и `applySettings()` (~L241) — пустые TODO:
-  нужен FXMLLoader `settings.fxml` + `controllerFactory -> new SettingsView(this)` + модальный Stage.
-  **Кнопка Settings бездействует (не падает).**
-- `SettingsView` — методы `onSaveAction/onLanguageAction/onCloseAction` приватные,
-  в `settings.fxml` `onAction` не подключены; заполнение `selectPortMenuBtn` — TODO.
 - `utils/VisualFX` и `utils/Log` — заглушки, классы никем не используются.
 - `TemperatureRecord` (L117) TODO: брать `maxDeviation` из `AppSettings`.
 
