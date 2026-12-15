@@ -10,7 +10,6 @@ import org.itpc_advanced.service.LocalizationBinder;
 import org.itpc_advanced.service.LocalizationManager;
 import org.itpc_advanced.service.SerialDeviceReader;
 import org.itpc_advanced.service.SettingsStore;
-import org.itpc_advanced.utils.Log;
 
 /**
  * Композиционный корень (DI-lite, без библиотек).
